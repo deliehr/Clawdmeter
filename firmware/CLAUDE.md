@@ -42,6 +42,12 @@ pins and hardware gotchas, which loads when you work in that folder.
   `ui.cpp` (white bars, "Codex" pill); the Resets card is all in
   `draw_resets_card()`, its grid sized by `layout.cpp` `fit_resets()`. `signals` treats its numbers as a replay, so Clawd
   never reacts to them.
+- **GitLab page**: a `{"gl":…}` write (`gitlab.cpp`, pure) goes to
+  `gitlab_page.cpp`, a second LVGL screen of project rows with GitLab's
+  status circles. `swipe.cpp` (pure) recognises the horizontal swipes in
+  `my_touch_cb`; `main.cpp` switches screens, hides the top layer (the
+  face) with the meters, and tells the director (`director_set_paged_away`)
+  so presses there never reach Clawd. An alert closes the page.
 - **Sound**: `ding.cpp` synthesizes the one sound (a C#5 ding, mirrored by
   the desktop's `chime.rs`); `chime.cpp` streams it through the ES8311, or
   straight to a plain I2S amp on a board with no codec (`es8311_addr` 0, the

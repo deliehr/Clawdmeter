@@ -22,6 +22,9 @@
 #include "clawd_prefs.h"
 #include "perf.h"
 #include "pair_hold.h"
+#include "gitlab.h"
+#include "gitlab_page.h"
+#include "swipe.h"
 
 #include "hal/board_caps.h"
 #include "hal/display_hal.h"
@@ -34,6 +37,7 @@
 #include "hal/board_info_hal.h"
 
 static UsageData usage = {};
+static GitlabData gitlab = {};
 
 // ---- LVGL draw buffers (partial render mode) ----
 // PSRAM-equipped boards (S3) can comfortably hold larger strips. PSRAM-free
@@ -74,6 +78,11 @@ static void rounder_cb(lv_event_t* e) {
 // touch-hold re-pair on boards without a PWR button.
 static bool touch_down = false;
 
+// A swipe the touch callback recognised; acted on in loop(), outside LVGL's
+// input read.
+static Swipe    swipe = {};
+static SwipeDir pending_swipe = SWIPE_NONE;
+
 static void my_touch_cb(lv_indev_t* indev, lv_indev_data_t* data) {
     uint16_t x, y;
     bool pressed;
@@ -105,6 +114,8 @@ static void my_touch_cb(lv_indev_t* indev, lv_indev_data_t* data) {
     }
 
     touch_down = pressed;
+    const SwipeDir dir = swipe_step(&swipe, pressed, x, y, millis(), board_caps().width);
+    if (dir != SWIPE_NONE) pending_swipe = dir;
     if (pressed) {
         data->point.x = x;
         data->point.y = y;
@@ -112,6 +123,21 @@ static void my_touch_cb(lv_indev_t* indev, lv_indev_data_t* data) {
     } else {
         data->state = LV_INDEV_STATE_RELEASED;
     }
+}
+
+static void show_gitlab_page(bool on) {
+    if (on == gitlab_page_visible()) return;
+    if (on) gitlab_page_show();
+    else    gitlab_page_hide();
+    director_set_paged_away(on);
+    Serial.printf("page: %s\n", on ? "gitlab" : "meters");
+}
+
+static void handle_swipe(void) {
+    const SwipeDir dir = pending_swipe;
+    pending_swipe = SWIPE_NONE;
+    if (dir == SWIPE_LEFT && !gitlab_page_visible() && !ui_pair_hint_visible()) show_gitlab_page(true);
+    else if (dir == SWIPE_RIGHT && gitlab_page_visible())                    show_gitlab_page(false);
 }
 
 // Parse a JSON line into UsageData (payload.cpp holds the pure parser).
@@ -190,6 +216,8 @@ static void check_serial_cmd() {
         if (c == '\n' || c == '\r') {
             cmd_buf[cmd_pos] = '\0';
             if (strcmp(cmd_buf, "screenshot") == 0) send_screenshot();
+            else if (strcmp(cmd_buf, "page gitlab") == 0) show_gitlab_page(true);
+            else if (strcmp(cmd_buf, "page meters") == 0) show_gitlab_page(false);
             else if (strcmp(cmd_buf, "chime") == 0 || strcmp(cmd_buf, "buzz") == 0) sound_hal_chime();
             else if (strncmp(cmd_buf, "chime ", 6) == 0) {
                 // Dev tool for tuning a board's speaker: `chime <gain> [volume]`,
@@ -315,6 +343,8 @@ void setup() {
     ui_update_ble_status(ble_get_state(), ble_get_device_name(), ble_get_mac_address());
     ui_update_battery(power_hal_battery_pct(), power_hal_is_charging(), power_hal_is_vbus_in());
     director_init();    // rooms + beats; boots on the meters (home)
+    gitlab.count = -1;
+    gitlab_page_init();  // after the director, whose face is on the top layer
     clawd_prefs_init();  // the saved device settings, before the app says otherwise
 
     Serial.printf("Dashboard ready (%s, %dx%d) %lu ms after boot, waiting for data on BLE...\n",
@@ -406,7 +436,8 @@ static void touch_pair_tick(void) {
     if (board_caps().has_pwr_button) return;
     // Taps on the hint don't make Clawd peek (the face would cover it).
     director_set_pairing_touch(ui_pair_hint_visible());
-    const bool enabled = ui_pair_hint_visible() && director_room() == ROOM_METERS && !idle_is_asleep();
+    const bool enabled = ui_pair_hint_visible() && director_room() == ROOM_METERS && !idle_is_asleep() &&
+                         !gitlab_page_visible();
     switch (pair_hold_step(&touch_hold, enabled, touch_down, millis())) {
     case PAIR_HOLD_HOLDING:
         Serial.println("Pair: touch hold, keep holding to clear the pairing");
@@ -612,8 +643,18 @@ void loop() {
 
     check_serial_cmd();
 
-    if (ble_has_data()) {
-        if (parse_json(ble_get_data(), &usage)) {
+    handle_swipe();
+
+    const char* ble_json = ble_has_data() ? ble_get_data() : nullptr;
+    const GitlabParse gl = ble_json ? gitlab_parse(ble_json, &gitlab) : GL_PARSE_NOT_GITLAB;
+    if (gl == GL_PARSE_OK) {
+        gitlab_page_set_data(&gitlab);
+        ble_send_ack();
+    } else if (gl == GL_PARSE_ERROR) {
+        Serial.println("GitLab payload parse error");
+        ble_send_nack();
+    } else if (ble_json) {
+        if (parse_json(ble_json, &usage)) {
             // Fast + slow clock bookkeeping: rate sample (replays skipped),
             // hook activity lift, event dedupe. See signals.h.
             const SignalsUpdate sig = signals_ingest(&usage);
@@ -654,6 +695,7 @@ void loop() {
             director_on_payload(&usage, &sig);
             if (usage.alert_msg[0]) {
                 Serial.println("attention — mascot");
+                show_gitlab_page(false);   // the alert is on the meters
                 idle_note_activity();
                 director_alert(usage.alert_msg);
             }
@@ -675,6 +717,7 @@ void loop() {
         static uint32_t last_check = 0;
         if (millis() - last_check >= 1000) {
             last_check = millis();
+            gitlab_page_tick();
             const int g = usage_rate_group();
             if (g != shown_group) {
                 Serial.printf("usage rate: group %d -> %d (decay)\n", shown_group, g);

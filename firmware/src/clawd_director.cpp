@@ -44,6 +44,7 @@ static bool     notice_wake = false;  // B_FACE_HOME: blink first (he noticed yo
 static bool     attention_on = false;
 static bool     attention_dismissed = false;  // ended here; the app hasn't heard
 static bool     pairing_touch = false;        // director_set_pairing_touch
+static bool     paged_away = false;           // director_set_paged_away
 static uint32_t attention_since = 0;
 static bool     attn_anim_done = false;       // Clawd's part of the alert is over; it stays up
 static AttnFrom attn_from = ATTN_FROM_HOME;   // what it interrupted
@@ -245,6 +246,7 @@ static void tap_home(int x) {
 }
 
 void director_tap(int x) {
+    if (paged_away) return;
     engage();
     if (attention_on) { end_attention(ATTN_END_TAP); return; }   // a dismissing tap does nothing else
     resume_screensaver = false;                   // "show me the meters" wins
@@ -268,6 +270,13 @@ void director_tap(int x) {
 }
 
 void director_set_pairing_touch(bool on) { pairing_touch = on; }
+
+void director_set_paged_away(bool on) {
+    paged_away = on;
+    // The swipe's press already started a peek: the face drops, unseen,
+    // so the meters are plain again when the page closes.
+    if (on && beat == B_PEEK && face_visible()) to_meters(false);
+}
 
 bool director_button(bool main_button) {
     engage();
@@ -602,6 +611,11 @@ static void run_peek(uint32_t now) {
         break;
     case 1:  // gone: the face rises, curious about the tap
         if (!mascot_away()) return;
+        if (paged_away) {                 // the press began a swipe to another page
+            mascot_return(-1, 150);
+            go(B_CORNER);
+            break;
+        }
         face_rise_toward(peek_x);
         peek_up_at = now;
         next_step();

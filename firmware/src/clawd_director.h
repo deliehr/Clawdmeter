@@ -43,6 +43,9 @@ void director_tap(int x);
 // being here and dismisses an alert, but Clawd doesn't peek, so the hint
 // stays in view for the hold.
 void director_set_pairing_touch(bool on);
+// Another page covers the meters (gitlab_page.h): presses are that page's,
+// so none of them reaches Clawd as a tap.
+void director_set_paged_away(bool on);
 // A physical button press: you're here. `main_button` is BOOT, or the PWR
 // key on a board whose only button it is. On a board without a touchscreen
 // that press first dismisses an active alert and returns true (the caller

@@ -1,0 +1,5 @@
+# GitLab page: usage first, then a `gl` write. Open the page with a
+# right-to-left swipe (drag with the mouse) or `SIM_CMDS="1500:page gitlab"`:
+#   SIM_SCENARIO=sim/gitlab.jsonl SIM_CMDS="1500:page gitlab" .pio/build/sim/program
+{"name":"steady use","hold_ms":1000,"s":42.0,"sr":180,"w":33.0,"wr":7900,"st":"allowed","ok":true}
+{"gl":[["clawdmeter","ssssss"],["billing-service","ssrpp"],["infra/terraform","sswf"],["docs-site","sss"],["mobile-app","swsmk"],["data-pipeline","c"]],"name":"pipelines","hold_ms":60000}

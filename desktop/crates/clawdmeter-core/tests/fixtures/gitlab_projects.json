@@ -1,0 +1,7 @@
+{"data":{"projects":{"nodes":[
+{"name":"clawdmeter","pipelines":{"nodes":[{"createdAt":"2026-12-03T14:45:26Z","status":"SUCCESS","detailedStatus":{"group":"success-with-warnings"},"stages":{"nodes":[{"status":"success","detailedStatus":{"group":"success-with-warnings"}},{"status":"success","detailedStatus":{"group":"success"}},{"status":"success","detailedStatus":{"group":"success"}}]}}]}},
+{"name":"no-ci","pipelines":{"nodes":[]}},
+{"name":"legacy","pipelines":{"nodes":[{"createdAt":"2026-11-02T09:00:00Z","status":"CANCELED","detailedStatus":{"group":"canceled"},"stages":{"nodes":[]}}]}},
+{"name":"billing-service","pipelines":{"nodes":[{"createdAt":"2026-12-03T15:15:50Z","status":"RUNNING","detailedStatus":{"group":"running"},"stages":{"nodes":[{"status":"success","detailedStatus":{"group":"success"}},{"status":"success","detailedStatus":{"group":"success"}},{"status":"running","detailedStatus":{"group":"running"}},{"status":"created","detailedStatus":{"group":"created"}}]}}]}},
+{"name":"infra","pipelines":{"nodes":[{"createdAt":"2026-12-03T14:41:29Z","status":"FAILED","detailedStatus":{"group":"failed"},"stages":{"nodes":[{"status":"success","detailedStatus":{"group":"success"}},{"status":"failed","detailedStatus":{"group":"failed"}}]}}]}}
+]}}}

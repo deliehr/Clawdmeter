@@ -17,6 +17,7 @@ use clawdmeter_core::backoff;
 use clawdmeter_core::codex::{self, CodexCache};
 use clawdmeter_core::engine::PollPlan;
 use clawdmeter_core::events::EventTail;
+use clawdmeter_core::gitlab::{self, GitlabConfig, GitlabError, GitlabSync, ProjectPipeline};
 use clawdmeter_core::platform::AppearanceWatch;
 use clawdmeter_core::probe;
 use clawdmeter_core::usage;
@@ -137,6 +138,8 @@ fn note_missing_folders(paths: &Paths, engine: &mut Engine) {
     engine.set_missing_folders(missing);
 }
 
+type GitlabResult = Result<Vec<ProjectPipeline>, GitlabError>;
+
 type PollResults = Vec<(PathBuf, probe::Polled)>;
 /// A Codex poll's results, and the reset-credit cache it carried.
 type CodexResults = (PollResults, CodexCache);
@@ -217,6 +220,13 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     // up a Claude account. The credits cache travels with it.
     let mut codex_polling: Option<JoinHandle<CodexResults>> = None;
     let mut credits = Some(CodexCache::default());
+    // GitLab pipelines for the device's second page, on their own task too.
+    let gitlab_cfg = GitlabConfig::built_in();
+    if let Some(c) = &gitlab_cfg {
+        log::info!("GitLab pipelines from {}", c.url);
+    }
+    let mut gitlab_sync = GitlabSync::default();
+    let mut gitlab_polling: Option<JoinHandle<GitlabResult>> = None;
     let mut link_state = LinkState::Starting;
     let mut reconnect = Reconnect::default();
     let bt = Bluetooth::default();
@@ -371,6 +381,24 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             }
         }
 
+        if gitlab_polling.as_ref().is_some_and(JoinHandle::is_finished) {
+            match gitlab_polling.take().expect("checked").await {
+                Ok(result) => {
+                    if let Err(e) = &result {
+                        log::warn!("{e}");
+                    }
+                    gitlab_sync.on_result(result);
+                }
+                Err(e) => log::error!("GitLab poll task failed: {e}"),
+            }
+        }
+        if let Some(c) = gitlab_cfg.as_ref().filter(|_| gitlab_polling.is_none()) {
+            if gitlab_sync.begin_poll(now) {
+                let c = c.clone();
+                gitlab_polling = Some(tokio::task::spawn_blocking(move || gitlab::fetch(&c)));
+            }
+        }
+
         // ---- link ----
         if connecting.as_ref().is_some_and(JoinHandle::is_finished) {
             match connecting.take().expect("checked").await {
@@ -382,6 +410,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                     reconnect.connected();
                     inbox.reset();
                     engine.on_connected();
+                    gitlab_sync.on_connected();
                 }
                 Ok(Err(e)) => {
                     link_state = match &e {
@@ -431,6 +460,9 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         }
 
         // ---- write ----
+        // One write per tick: the device keeps one payload until its loop
+        // reads it, so GitLab goes out on a tick usage doesn't use.
+        let mut wrote = false;
         if let Some(l) = &link {
             if let Some(w) = engine
                 .next_write(now, HostClock { utc_offset_secs: clawdmeter_core::platform::utc_offset_secs(), ..host })
@@ -444,6 +476,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                     WriteKind::NoData => "No data",
                 };
                 log::info!("{label}: {}", String::from_utf8_lossy(&bytes));
+                wrote = true;
                 match l.write(&bytes).await {
                     Ok(()) => {
                         engine.mark_written(now, &w);
@@ -458,6 +491,16 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                             reconnect.retry_in(now, 2);
                         }
                     }
+                }
+            }
+        }
+
+        if let (false, Some(l)) = (wrote, &link) {
+            if let Some(bytes) = gitlab_sync.next_write(now, MAX_WRITE) {
+                log::info!("GitLab: {}", String::from_utf8_lossy(&bytes));
+                match l.write(&bytes).await {
+                    Ok(()) => gitlab_sync.mark_written(now),
+                    Err(e) => log::warn!("GitLab write failed: {e}"),
                 }
             }
         }

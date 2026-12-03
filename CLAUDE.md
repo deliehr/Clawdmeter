@@ -103,6 +103,9 @@ The app writes one complete JSON object per write to RX
   (≤ 10; absent = unknown). Fable is Claude's: `wf`/`fc` are never sent
   with `pv`, and the Codex screen never draws the strip.
 - Attention: `b` (alert chime), `m` (ASCII message), `x` (clear).
+- GitLab: `{"gl":[["name","ssrp"],…]}`, its own write (stage codes in
+  `firmware/src/gitlab.h`), only from an app built with a token
+  (`tools/build_gitlab_app.sh`).
 - Fast clock: `a` (activity 0–3), `e` + `es` (event `p`/`s`/`b` and its
   sequence), `n` (active sessions). `rp:1` marks the usage numbers as a replay
   (heartbeats and writes between polls): the rate math and reset detector skip

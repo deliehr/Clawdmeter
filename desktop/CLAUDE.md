@@ -186,6 +186,15 @@ is faked behind `FlashHardware`.
   the daemon lets through: the hook records `k` from `hook_event_name` /
   `notification_type` and `engine.on_attention` drops the rest; default all
   but `idle`).
+- GitLab token and URL are build-time, never in the config:
+  `CLAWDMETER_GITLAB_TOKEN` (a `read_api` personal access token) and
+  `CLAWDMETER_GITLAB_URL` (default `https://gitlab.com`) are read with
+  `option_env!`; `tools/build_gitlab_app.sh` asks for them and builds the
+  macOS app. Release builds leave them unset, so GitLab stays off. They feed
+  the device's GitLab page, `clawdmeter-core::gitlab` (one GraphQL request,
+  `GitlabSync` for when to poll and write; the daemon polls it on its own
+  blocking task and writes `{"gl":…}` on a tick without a usage write,
+  `docs/protocol.md`).
 - Launch paths (`clawdmeter-core::launch`): hooks and Start at login write a
   stable path (`$APPIMAGE`, the Nix profile link, else `current_exe`). Under
   an AppImage, hooks run a copy extracted to `<state>/appimage/` (renewed when

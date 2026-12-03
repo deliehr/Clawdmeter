@@ -62,3 +62,27 @@ A Codex account (a $100 Pro plan: weekly window only, reset credits):
 | `k1`, `k2`, `k3` | What the primary, secondary and PWR buttons do (a PWR short press; its hold to pair is fixed). An integer: `0` nothing, `1` Space (held while the button is held: voice push to talk), `2` Shift+Tab, `3` Tab, `4` Enter, `5` Esc, `6` cycle brightness, `7` standby (the screen fades out and the board drops every link and stops advertising; the next press or a touch turns both back on, and bonded hosts reconnect; older firmware reads `7` as invalid and keeps the button's stored action); `0x10000 \| hold << 12 \| mods << 8 \| usage` a keyboard shortcut, `usage` a HID keyboard usage `0x04`–`0x73` (A to F24), `mods` the HID modifier bits Ctrl `1`, Shift `2`, Alt `4`, GUI (Cmd/Win/Super) `8`, `hold` `1` = the keys stay down while the button is held, `0` = tapped; `0x20000 \| usage` a HID Consumer usage `1`–`0x3FF` (the app sends Play/Pause `0xCD`, Previous `0xB6`, Next `0xB5`, Volume down `0xEA`, Volume up `0xE9`, Mute `0xE2`; volume repeats while the button is held, the rest tap). Example: Ctrl+Shift+M tapped is `66320` (`0x10310`). Defaults `k1` = `1`, `k2` = `2`, `k3` = `6`; a value outside these fields, or not an integer, is ignored like an absent key (the device keeps its stored action; the app reads an unknown config value as the default). PWR always taps: its press registers on release. On touchless boards a primary press (or a PWR press, where PWR is the only button) first dismisses an alert whatever its action. Sent like `lv` and stored the same way; absent = keep the stored value. Boards ignore the value for a button they don't have; the T4-S3's long BOOT hold, which stands in for a PWR press there, stays brightness. |
 | `th` | Palette: 66 hex digits, eleven `rrggbb` colours run together in this order: background, cards, text, secondary text, accent, green, amber, red, bar track, Clawd, face eyes (`firmware/src/theme_palette.h`). The board repaints live and keeps it in NVS; a string of any other length or with a non-hex digit is ignored. The Clawd colour paints the screensaver face and the sprite: at draw time the official art's body orange and the shaded side of his body become that colour and the same shade of it, while his eyes, props and scenery keep their own colours (`theme_clawd_art`; the frames are never changed). The app sends a preset theme's palette (for the System theme, Dark or Light by the computer's appearance) or the user's own colours; the board doesn't know which. Boards with a 1-bit panel (`BoardCaps.mono_panel`, the e-paper board) ignore it and keep the default palette. Absent = keep the stored palette. Always eleven colours: older firmware drops any other length, so colours added later get keys of their own (`fc`). |
 | `fc` | The Fable overlay's colour (`wf`): six hex digits, `rrggbb`. Each app theme has its own: for the editor presets, the colour in the slot the scheme's published palette names purple (or mauve, violet), whatever it looks like (Catppuccin Mocha mauve `cba6f7`, Dracula `bd93f9`, Gruvbox `d3869b`, Monokai `ae81ff`, Nord nord15 `b48ead`, One Dark `c678dd`, Solarized violet `6c71c4`, Tokyo Night `9d7cd8`) and, since Anthropic's brand palette has no purple, a violet at the brand accents' saturation and lightness for Dark (`9775c7`) and a deeper one for Light (`644294`); Custom has its own (`color_fable`). Sent with `th` on every data payload but a Codex one (`pv`), and right away when it changes; the board repaints live and keeps it in NVS. Anything but six hex digits is ignored; absent = keep the stored colour, `9775c7` until one arrives. 1-bit panels ignore it. |
+
+## GitLab pipelines
+
+In an app built with a GitLab token (`tools/build_gitlab_app.sh`), the app
+also writes the newest pipeline of each
+recently active GitLab project as its own write, never mixed with usage, on
+a tick without a usage write. The object starts with `"gl"`, which is how
+the firmware tells it apart (`firmware/src/gitlab.cpp`):
+
+```json
+{"gl":[["billing-service","ssrp"],["clawdmeter","wss"],["infra","sf"]]}
+```
+
+Each row is a project name (ASCII, at most 39 bytes; German letters spelled
+out) and one code per stage of its newest pipeline, at most 10: `s` success,
+`w` success with warnings, `f` failed, `r` running, `p` pending (created,
+preparing, waiting), `c` canceled, `k` skipped, `m` manual or scheduled.
+Rows are newest pipeline first, at most 8, dropped from the end to fit 500
+bytes. The app polls every 60 s (15 s while a stage runs or waits, backing
+off to 15 min on errors), writes on a change, on connect and every 5 min
+unchanged; a failed poll sends nothing. The device draws them on its
+GitLab page (a right-to-left swipe opens it, left-to-right closes it, an
+alert closes it too) and dims the rows when no `gl` write came for 11
+minutes. `{"gl":[]}` reads as "no pipelines".

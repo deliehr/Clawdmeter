@@ -754,7 +754,13 @@ mod tests {
         assert!(fw.contains("s") && fw.contains("ok"), "parser keys found: {fw:?}");
         let ours: BTreeSet<String> = PAYLOAD_KEYS.iter().map(|s| s.to_string()).collect();
         for k in &fw {
-            assert!(ours.contains(k), "firmware reads {k:?}, which the payload never sends");
+            assert!(
+                ours.contains(k) || crate::gitlab::GITLAB_KEYS.contains(&k.as_str()),
+                "firmware reads {k:?}, which the app never sends"
+            );
+        }
+        for k in crate::gitlab::GITLAB_KEYS {
+            assert!(fw.contains(*k), "the GitLab write sends {k:?}, which the firmware doesn't read");
         }
         for k in &ours {
             assert!(
